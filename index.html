@@ -41,9 +41,15 @@
       object-fit: contain;
       border-radius: 12px;
     }
-    video { display: none; }
+    /* Keep video active in the DOM so iOS Safari never freezes the live feed */
+    video {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
 
-    /* Countdown & Flash Overlays */
     #countdown-overlay {
       position: absolute;
       inset: 0;
@@ -70,6 +76,57 @@
       pointer-events: none;
       transition: opacity 0.35s ease-out;
       z-index: 4;
+    }
+
+    /* Result Modal after Countdown */
+    #result-modal {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.92);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 14px;
+      z-index: 10;
+    }
+    #result-modal.open {
+      display: flex;
+    }
+    #result-img {
+      max-width: 90%;
+      max-height: 68dvh;
+      border-radius: 12px;
+      border: 2px solid rgba(255,255,255,0.2);
+      object-fit: contain;
+    }
+    .result-actions {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .action-btn {
+      border: none;
+      padding: 12px 22px;
+      border-radius: 30px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #save-btn {
+      background: #34c759;
+      color: #fff;
+    }
+    #retake-btn {
+      background: #2c2c2e;
+      color: #fff;
+    }
+    .hint-text {
+      font-size: 0.8rem;
+      color: #aaa;
+      text-align: center;
     }
 
     .controls {
@@ -144,6 +201,15 @@
     <canvas id="canvas"></canvas>
     <div id="countdown-overlay"></div>
     <div id="flash-overlay"></div>
+
+    <div id="result-modal">
+      <img id="result-img" alt="Your Holiday Selfie" />
+      <div class="result-actions">
+        <button id="save-btn" class="action-btn" type="button">💾 Save Photo</button>
+        <button id="retake-btn" class="action-btn" type="button">🔄 Retake</button>
+      </div>
+      <div class="hint-text">Tip: You can also press & hold the photo to save directly to Photos!</div>
+    </div>
   </div>
 
   <div class="controls">
@@ -158,7 +224,7 @@
         Green Sensitivity
         <input type="range" id="sensitivity" min="40" max="160" value="95" />
       </label>
-      <button id="snap-btn">📸 Take Photo</button>
+      <button id="snap-btn" type="button">📸 Take Photo</button>
     </div>
   </div>
 
@@ -171,11 +237,15 @@
     const sceneBtns = document.querySelectorAll('.scene-btn');
     const countdownOverlay = document.getElementById('countdown-overlay');
     const flashOverlay = document.getElementById('flash-overlay');
+    const resultModal = document.getElementById('result-modal');
+    const resultImg = document.getElementById('result-img');
+    const saveBtn = document.getElementById('save-btn');
+    const retakeBtn = document.getElementById('retake-btn');
 
     let currentScene = 'snow';
     let isCountingDown = false;
+    let latestDataUrl = '';
 
-    // Offscreen canvas to draw the generated holiday background
     const bgCanvas = document.createElement('canvas');
     const bgCtx = bgCanvas.getContext('2d');
 
@@ -190,7 +260,6 @@
         bgCtx.fillStyle = grad;
         bgCtx.fillRect(0, 0, w, h);
 
-        // Snowflakes
         bgCtx.fillStyle = 'rgba(255, 255, 255, 0.8)';
         for (let i = 0; i < 70; i++) {
           const x = (i * 97) % w;
@@ -200,7 +269,6 @@
           bgCtx.arc(x, y, r, 0, Math.PI * 2);
           bgCtx.fill();
         }
-        // Bottom snowbank
         bgCtx.fillStyle = '#e8f1f8';
         bgCtx.fillRect(0, h * 0.88, w, h * 0.12);
       } else if (type === 'cozy') {
@@ -244,25 +312,28 @@
           audio: false
         });
         video.srcObject = stream;
-        video.onloadedmetadata = () => {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          requestAnimationFrame(processFrame);
-        };
+        await video.play();
+        canvas.width = video.videoWidth || 720;
+        canvas.height = video.videoHeight || 1280;
+        requestAnimationFrame(processFrame);
       } catch (err) {
         alert('Camera access is required and requires an HTTPS link to run on phones.');
       }
     }
 
     function processFrame() {
-      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+      if (video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+        }
+
         const w = canvas.width;
         const h = canvas.height;
 
         drawBackground(w, h, currentScene);
         const bgData = bgCtx.getImageData(0, 0, w, h).data;
 
-        // Mirror selfie video horizontally
         ctx.save();
         ctx.scale(-1, 1);
         ctx.drawImage(video, -w, 0, w, h);
@@ -277,7 +348,6 @@
           const g = data[i + 1];
           const b = data[i + 2];
 
-          // Detect green dominance over red and blue
           const greenness = g - Math.max(r, b);
           if (g > threshold && greenness > 25) {
             data[i] = bgData[i];
@@ -291,8 +361,8 @@
       requestAnimationFrame(processFrame);
     }
 
-    function takePhoto() {
-      // Trigger visual shutter flash
+    function capturePhoto() {
+      // Visual shutter flash
       flashOverlay.style.transition = 'none';
       flashOverlay.style.opacity = '0.9';
       requestAnimationFrame(() => {
@@ -300,37 +370,67 @@
         flashOverlay.style.opacity = '0';
       });
 
-      // Download image from canvas
-      const link = document.createElement('a');
-      link.download = `holiday-selfie-${Date.now()}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+      // Capture the exact frame when countdown ends
+      latestDataUrl = canvas.toDataURL('image/png');
+      resultImg.src = latestDataUrl;
+      resultModal.classList.add('open');
     }
 
-    snapBtn.addEventListener('click', () => {
+    function runCountdown(seconds) {
+      if (seconds <= 0) {
+        countdownOverlay.classList.remove('visible');
+        capturePhoto();
+        snapBtn.textContent = '📸 Take Photo';
+        snapBtn.disabled = false;
+        isCountingDown = false;
+        return;
+      }
+
+      countdownOverlay.textContent = seconds;
+      countdownOverlay.classList.add('visible');
+      snapBtn.textContent = `⏳ ${seconds}s...`;
+
+      setTimeout(() => {
+        runCountdown(seconds - 1);
+      }, 1000);
+    }
+
+    snapBtn.addEventListener('click', (e) => {
+      e.preventDefault();
       if (isCountingDown) return;
       isCountingDown = true;
       snapBtn.disabled = true;
+      runCountdown(5);
+    });
 
-      let timeLeft = 5;
-      countdownOverlay.textContent = timeLeft;
-      countdownOverlay.classList.add('visible');
-      snapBtn.textContent = `⏳ ${timeLeft}s...`;
+    // Save button uses native mobile Share Sheet if supported, or clean direct download
+    saveBtn.addEventListener('click', async () => {
+      try {
+        const res = await fetch(latestDataUrl);
+        const blob = await res.blob();
+        const file = new File([blob], `holiday-selfie-${Date.now()}.png`, { type: 'image/png' });
 
-      const timer = setInterval(() => {
-        timeLeft -= 1;
-        if (timeLeft > 0) {
-          countdownOverlay.textContent = timeLeft;
-          snapBtn.textContent = `⏳ ${timeLeft}s...`;
-        } else {
-          clearInterval(timer);
-          countdownOverlay.classList.remove('visible');
-          takePhoto();
-          snapBtn.textContent = '📸 Take Photo';
-          snapBtn.disabled = false;
-          isCountingDown = false;
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: 'Holiday Selfie'
+          });
+          return;
         }
-      }, 1000);
+      } catch (err) {
+        // Fallback to standard link download if user cancels share or browser doesn't support it
+      }
+
+      const link = document.createElement('a');
+      link.download = `holiday-selfie-${Date.now()}.png`;
+      link.href = latestDataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    });
+
+    retakeBtn.addEventListener('click', () => {
+      resultModal.classList.remove('open');
     });
 
     startCamera();
