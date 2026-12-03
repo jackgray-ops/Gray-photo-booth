@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Holiday Green Screen Booth</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header {
+      padding: 12px;
+      text-align: center;
+      font-size: 1.1rem;
+      font-weight: 600;
+      background: rgba(0,0,0,0.6);
+      width: 100%;
+      z-index: 2;
+    }
+    #stage {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 12px;
+    }
+    video { display: none; }
+    .controls {
+      width: 100%;
+      background: rgba(20, 20, 20, 0.9);
+      padding: 14px 12px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 2;
+    }
+    .scenes {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    button.scene-btn {
+      background: #2c2c2e;
+      color: #fff;
+      border: 2px solid transparent;
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button.scene-btn.active {
+      border-color: #34c759;
+      background: #1c3a24;
+    }
+    .bottom-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      max-width: 420px;
+      margin: 0 auto;
+      width: 100%;
+    }
+    label.slider-wrap {
+      font-size: 0.8rem;
+      color: #ccc;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+    button#snap-btn {
+      background: #e63946;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 30px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(230, 57, 70, 0.4);
+    }
+    button#snap-btn:active { transform: scale(0.96); }
+  </style>
+</head>
+<body>
+
+  <header>🎄 Holiday Selfie Booth</header>
+
+  <div id="stage">
+    <video id="video" playsinline autoplay muted></video>
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <div class="controls">
+    <div class="scenes">
+      <button class="scene-btn active" data-scene="snow">❄️ Snowy Night</button>
+      <button class="scene-btn" data-scene="cozy">🔥 Cozy Hearth</button>
+      <button class="scene-btn" data-scene="gold">✨ Festive Gold</button>
+    </div>
+
+    <div class="bottom-row">
+      <label class="slider-wrap">
+        Green Sensitivity
+        <input type="range" id="sensitivity" min="40" max="160" value="95" />
+      </label>
+      <button id="snap-btn">📸 Take Photo</button>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const sensitivitySlider = document.getElementById('sensitivity');
+    const snapBtn = document.getElementById('snap-btn');
+    const sceneBtns = document.querySelectorAll('.scene-btn');
+
+    let currentScene = 'snow';
+
+    // Offscreen canvas to draw the generated holiday background
+    const bgCanvas = document.createElement('canvas');
+    const bgCtx = bgCanvas.getContext('2d');
+
+    function drawBackground(w, h, type) {
+      bgCanvas.width = w;
+      bgCanvas.height = h;
+
+      if (type === 'snow') {
+        const grad = bgCtx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#0b1d3a');
+        grad.addColorStop(1, '#1e4d7b');
+        bgCtx.fillStyle = grad;
+        bgCtx.fillRect(0, 0, w, h);
+
+        // Snowflakes
+        bgCtx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        for (let i = 0; i < 70; i++) {
+          const x = (i * 97) % w;
+          const y = (i * 53 + Date.now() * 0.03) % h;
+          const r = (i % 3) + 1.5;
+          bgCtx.beginPath();
+          bgCtx.arc(x, y, r, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+        // Bottom snowbank
+        bgCtx.fillStyle = '#e8f1f8';
+        bgCtx.fillRect(0, h * 0.88, w, h * 0.12);
+      } else if (type === 'cozy') {
+        const grad = bgCtx.createRadialGradient(w / 2, h * 0.7, 20, w / 2, h / 2, h);
+        grad.addColorStop(0, '#ff7b00');
+        grad.addColorStop(0.5, '#8b1e1e');
+        grad.addColorStop(1, '#2b0909');
+        bgCtx.fillStyle = grad;
+        bgCtx.fillRect(0, 0, w, h);
+      } else if (type === 'gold') {
+        const grad = bgCtx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#1a472a');
+        grad.addColorStop(1, '#0d2616');
+        bgCtx.fillStyle = grad;
+        bgCtx.fillRect(0, 0, w, h);
+
+        bgCtx.fillStyle = 'rgba(255, 215, 0, 0.65)';
+        for (let i = 0; i < 45; i++) {
+          const x = (i * 131) % w;
+          const y = (i * 89) % h;
+          const r = (i % 5) + 2;
+          bgCtx.beginPath();
+          bgCtx.arc(x, y, r, 0, Math.PI * 2);
+          bgCtx.fill();
+        }
+      }
+    }
+
+    sceneBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        sceneBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentScene = btn.dataset.scene;
+      });
+    });
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 1280 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        video.onloadedmetadata = () => {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          requestAnimationFrame(processFrame);
+        };
+      } catch (err) {
+        alert('Camera access is required and requires an HTTPS link to run on phones.');
+      }
+    }
+
+    function processFrame() {
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        const w = canvas.width;
+        const h = canvas.height;
+
+        drawBackground(w, h, currentScene);
+        const bgData = bgCtx.getImageData(0, 0, w, h).data;
+
+        // Mirror selfie video horizontally
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, -w, 0, w, h);
+        ctx.restore();
+
+        const frame = ctx.getImageData(0, 0, w, h);
+        const data = frame.data;
+        const threshold = parseInt(sensitivitySlider.value, 10);
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+
+          // Detect green dominance over red and blue
+          const greenness = g - Math.max(r, b);
+          if (g > threshold && greenness > 25) {
+            data[i] = bgData[i];
+            data[i + 1] = bgData[i + 1];
+            data[i + 2] = bgData[i + 2];
+          }
+        }
+
+        ctx.putImageData(frame, 0, 0);
+      }
+      requestAnimationFrame(processFrame);
+    }
+
+    snapBtn.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = `holiday-selfie-${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    startCamera();
+  </script>
+</body>
+</html>
